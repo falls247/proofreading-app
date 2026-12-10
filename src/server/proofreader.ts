@@ -16,7 +16,7 @@ export class ChunkError extends Error {
   }
 }
 
-const OUTPUT_SCHEMA = z.toJSONSchema(ChunkResultSchema, { target: "draft-7" }) as Record<string, unknown>;
+const PROOFREAD_OUTPUT_SCHEMA = z.toJSONSchema(ChunkResultSchema, { target: "draft-7" });
 
 /** 許可するツール（outputFormat が追加する StructuredOutput のみ） */
 const ALLOWED_TOOLS = new Set(["StructuredOutput"]);
@@ -47,13 +47,13 @@ export function checkSession(init: InitMessage): string | null {
 
 const AUTH_HINT = /not logged in|login|log in|authenticat|oauth|401|unauthori|credential|expired/i;
 
-export function interpretResult(msg: ResultMessage): ChunkResult {
+function interpretResult<T>(msg: ResultMessage, schema: z.ZodType<T>, resultName: string): T {
   if (msg.stop_reason === "refusal") {
     throw new ChunkError("モデルがこの部分の処理を拒否しました（内容による安全判定の可能性）", false);
   }
   if (msg.subtype === "success") {
     if (!msg.is_error && msg.structured_output !== undefined && msg.structured_output !== null) {
-      const parsed = ChunkResultSchema.safeParse(msg.structured_output);
+      const parsed = schema.safeParse(msg.structured_output);
       if (parsed.success) return parsed.data;
       throw new ChunkError(`モデルの出力形式が不正です: ${parsed.error.issues[0]?.message ?? ""}`, true);
     }
@@ -65,7 +65,7 @@ export function interpretResult(msg: ResultMessage): ChunkResult {
       );
     }
     if (msg.api_error_status === 429) throw new ChunkError("レート制限に達しました。時間をおいて再試行してください", true);
-    throw new ChunkError(`校正結果を取得できませんでした${detail ? `: ${detail}` : ""}`, true);
+    throw new ChunkError(`${resultName}を取得できませんでした${detail ? `: ${detail}` : ""}`, true);
   }
   if (msg.subtype === "error_max_structured_output_retries") {
     throw new ChunkError("モデルが出力形式どおりの結果を返せませんでした", true);
@@ -77,7 +77,7 @@ export function interpretResult(msg: ResultMessage): ChunkResult {
   throw new ChunkError(`実行エラー（${msg.subtype}）${errors ? `: ${errors}` : ""}`, true);
 }
 
-export interface ProofreadChunkParams {
+export interface StructuredQueryParams {
   userPrompt: string;
   systemPrompt: string;
   model: string;
@@ -89,7 +89,11 @@ export interface ProofreadChunkParams {
   onInit?: (init: InitMessage) => void;
 }
 
-export function buildQueryOptions(p: Omit<ProofreadChunkParams, "userPrompt" | "signal" | "queryFn" | "onInit">, abortController: AbortController): Options {
+export function buildQueryOptions(
+  p: Pick<StructuredQueryParams, "systemPrompt" | "model" | "effort" | "cwd">,
+  abortController: AbortController,
+  schema: Record<string, unknown> = PROOFREAD_OUTPUT_SCHEMA,
+): Options {
   return {
     systemPrompt: p.systemPrompt,
     // ~/.claude の settings.json（hooks含む）・CLAUDE.md・skills 等を読み込まない
@@ -100,7 +104,7 @@ export function buildQueryOptions(p: Omit<ProofreadChunkParams, "userPrompt" | "
     // 組み込みツールを全て無効化（StructuredOutput のみ残る）
     tools: [],
     env: buildChildEnv(),
-    outputFormat: { type: "json_schema", schema: OUTPUT_SCHEMA },
+    outputFormat: { type: "json_schema", schema },
     model: p.model,
     effort: p.effort,
     maxTurns: 5,
@@ -110,14 +114,19 @@ export function buildQueryOptions(p: Omit<ProofreadChunkParams, "userPrompt" | "
   };
 }
 
-export async function proofreadChunk(p: ProofreadChunkParams): Promise<ChunkResult> {
+export function proofreadChunk(p: StructuredQueryParams): Promise<ChunkResult> {
+  return runStructuredQuery(p, ChunkResultSchema, "校正結果");
+}
+
+export async function runStructuredQuery<T>(p: StructuredQueryParams, schema: z.ZodType<T>, resultName: string): Promise<T> {
   if (p.signal.aborted) throw new ChunkError("中断されました", false);
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   p.signal.addEventListener("abort", onAbort, { once: true });
   try {
     const run = p.queryFn ?? sdkQuery;
-    const messages = run({ prompt: p.userPrompt, options: buildQueryOptions(p, controller) });
+    const outputSchema = z.toJSONSchema(schema, { target: "draft-7" });
+    const messages = run({ prompt: p.userPrompt, options: buildQueryOptions(p, controller, outputSchema) });
     for await (const msg of messages) {
       if (msg.type === "system" && msg.subtype === "init") {
         p.onInit?.(msg);
@@ -127,7 +136,7 @@ export async function proofreadChunk(p: ProofreadChunkParams): Promise<ChunkResu
           throw new ChunkError(problem, false);
         }
       } else if (msg.type === "result") {
-        return interpretResult(msg);
+        return interpretResult(msg, schema, resultName);
       }
     }
     throw new ChunkError("結果を受け取る前にClaude Codeが終了しました", true);

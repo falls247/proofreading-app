@@ -140,6 +140,7 @@ button.danger {
 }
 
 input[type="text"],
+input[type="number"],
 select,
 textarea {
   background: var(--surface);
@@ -203,9 +204,10 @@ textarea {
   margin: 0 auto;
   width: 100%;
   min-height: 0;
+  overflow-y: auto;
 }
 .input-pane textarea {
-  flex: 1;
+  flex: 1 0 300px;
   min-height: 300px;
   font-family: inherit;
   line-height: 1.8;
@@ -227,6 +229,85 @@ textarea {
 .count-over {
   color: var(--error);
   font-weight: bold;
+}
+
+.continuation {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+
+.continuation summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.continuation-controls,
+.continuation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: end;
+  margin-top: 8px;
+}
+
+.continuation-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.continuation-controls input[type="number"] {
+  width: 100%;
+}
+
+.continuation-instruction {
+  flex: 1 1 220px;
+}
+
+.continuation p {
+  margin: 6px 0;
+}
+
+.continuation-candidates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.continuation-candidate {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.continuation-candidate header {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.continuation-candidate h2 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.continuation-preview {
+  flex: 1;
+  width: 100%;
+  max-height: 16rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.8;
 }
 
 /* ---- 校正画面 ---- */

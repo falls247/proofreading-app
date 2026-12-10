@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { ContinuationRequestSchema, ContinuationResultSchema, isInsertionBoundary, type ContinuationEvent } from "../shared/continuation";
 import { analyzeMarkup } from "../shared/hameln";
 import { chunkBlocks, isBlankBlock, splitBlocks, type Chunk } from "../shared/paragraphs";
 import { ProofreadRequestSchema, type ChunkRef, type ProofreadEvent, type SettingsResponse } from "../shared/schema";
 import { protectedTerms } from "../shared/terms";
 import type { AppConfig } from "./config";
+import { buildContinuationPrompt, CONTINUATION_SYSTEM_PROMPT } from "./continuation";
 import { filterSuggestions } from "./filters";
 import { locateSuggestions } from "./locate";
 import { runPool, sleep } from "./pool";
 import { buildUserPrompt, composeSystemPrompt, FIXED_RULES } from "./prompt";
-import { ChunkError, proofreadChunk, type QueryFn } from "./proofreader";
+import { ChunkError, proofreadChunk, runStructuredQuery, type QueryFn } from "./proofreader";
 import { defaultSettings, type SettingsStore } from "./settingsStore";
 
 export interface AppDeps {
@@ -45,6 +47,44 @@ export function createApp(deps: AppDeps): Hono {
     const result = await store.save(body);
     if (!result.ok) return c.json({ errors: result.errors }, 400);
     return c.json({ settings: result.settings });
+  });
+
+  app.post("/api/continuation", async (c) => {
+    const parsed = ContinuationRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "続きの提案に必要な入力を確認してください" }, 400);
+    const request = parsed.data;
+    if (request.text.length > config.maxChars) {
+      return c.json({ error: `本文が長すぎます（上限 ${config.maxChars} 字）` }, 400);
+    }
+    if (request.mode === "cursor" && !isInsertionBoundary(request.text, request.cursor)) {
+      return c.json({ error: "挿入位置が不正です。本文中の挿入位置を選び直してください" }, 400);
+    }
+
+    const settings = await store.load();
+    const work = settings.works.find((w) => w.id === request.workId) ?? null;
+    if (request.workId !== null && !work) return c.json({ error: "選択した作品が見つかりません" }, 400);
+
+    return streamSSE(c, async (stream) => {
+      const controller = new AbortController();
+      stream.onAbort(() => controller.abort());
+      const send = (event: ContinuationEvent) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
+      try {
+        const { candidates } = await runStructuredQuery({
+          userPrompt: buildContinuationPrompt(request, work),
+          systemPrompt: CONTINUATION_SYSTEM_PROMPT,
+          model: config.model,
+          effort: config.effort,
+          cwd: deps.cwd,
+          signal: controller.signal,
+          queryFn: deps.queryFn,
+        }, ContinuationResultSchema, "続きの提案");
+        if (!controller.signal.aborted) await send({ type: "result", candidates });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const message = error instanceof ChunkError ? error.message : "候補の生成中にエラーが発生しました";
+        await send({ type: "error", message });
+      }
+    });
   });
 
   app.post("/api/proofread", async (c) => {

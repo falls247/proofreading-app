@@ -243,6 +243,8 @@ export function App() {
             draft={state.draft}
             maxChars={settingsData?.limits.maxChars ?? 30000}
             markup={settings?.markup ?? null}
+            workId={activeWorkId}
+            settingsRevision={settings?.updatedAt ?? ""}
             disabled={!settingsData}
             onDraft={(draft) => dispatch({ type: "set_draft", draft })}
             onStart={start}

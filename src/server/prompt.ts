@@ -42,7 +42,7 @@ export function composeSystemPrompt(policy: string): string {
   return `${policy.trim()}\n\n${FIXED_RULES}`;
 }
 
-function formatWorkProfile(work: WorkProfile): string {
+export function formatWorkProfile(work: WorkProfile): string {
   const lines: string[] = [`作品: ${work.title}`];
   if (work.notes.trim()) lines.push(`作品メモ:\n${work.notes.trim()}`);
   if (work.characters.length > 0) {

@@ -1,34 +1,138 @@
-import { useDeferredValue, useMemo, useRef } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  CONTINUATION_LIMITS, draftOffset, insertContinuation, isInsertionBoundary, textareaOffset,
+  type ContinuationMode, type ContinuationRequest,
+} from "../../shared/continuation";
 import { analyzeMarkup } from "../../shared/hameln";
 import type { MarkupSettings } from "../../shared/schema";
+import { generateContinuations } from "../api";
 
 interface Props {
   draft: string;
   maxChars: number;
   markup: MarkupSettings | null;
+  workId: string | null;
+  settingsRevision: string;
   disabled: boolean;
   onDraft: (draft: string) => void;
   onStart: () => void;
 }
 
-export function InputPane({ draft, maxChars, markup, disabled, onDraft, onStart }: Props) {
+type Generation = { request: ContinuationRequest; settingsRevision: string } & (
+  | { status: "running" }
+  | { status: "ready"; candidates: string[] }
+  | { status: "error"; message: string }
+);
+
+export function InputPane({ draft, maxChars, markup, workId, settingsRevision, disabled, onDraft, onStart }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  const caretAfterInsert = useRef<number | null>(null);
+  const [mode, setMode] = useState<ContinuationMode>("end");
+  const [targetChars, setTargetChars] = useState(String(CONTINUATION_LIMITS.defaultChars));
+  const [instruction, setInstruction] = useState("");
+  const [generation, setGeneration] = useState<Generation | null>(null);
+  const [feedback, setFeedback] = useState("");
   const deferred = useDeferredValue(draft);
   const notices = useMemo(() => (markup ? analyzeMarkup(deferred, markup).notices : []), [deferred, markup]);
   const errors = notices.filter((n) => n.level === "error").length;
   const warnings = notices.filter((n) => n.level === "warning").length;
   const length = draft.length;
   const over = length > maxChars;
+  const actionDisabled = disabled || !draft.trim() || over;
+  const requestedChars = Number(targetChars);
+  const validLength = Number.isInteger(requestedChars) &&
+    requestedChars >= CONTINUATION_LIMITS.minChars && requestedChars <= CONTINUATION_LIMITS.maxChars;
+  const current = generation?.request.text === draft &&
+    generation.request.workId === workId && generation.settingsRevision === settingsRevision ? generation : null;
+  const running = current?.status === "running";
+
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (generation && !current) {
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+      setGeneration(null);
+    }
+  }, [generation, current]);
+
+  useLayoutEffect(() => {
+    const position = caretAfterInsert.current;
+    const editor = editorRef.current;
+    if (position === null || !editor) return;
+    caretAfterInsert.current = null;
+    editor.focus();
+    editor.setSelectionRange(position, position);
+  }, [draft]);
+
+  function discardGeneration() {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setGeneration(null);
+  }
+
+  function changeDraft(text: string) {
+    discardGeneration();
+    setFeedback("");
+    onDraft(text);
+  }
 
   async function loadFile(file: File) {
     const content = await file.text();
-    onDraft(content.replace(/^﻿/, ""));
+    changeDraft(content.replace(/^﻿/, ""));
+  }
+
+  async function generate(request: ContinuationRequest) {
+    if (actionDisabled || running) return;
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const snapshot = { request, settingsRevision };
+    setFeedback("");
+    setGeneration({ ...snapshot, status: "running" });
+    try {
+      const candidates = await generateContinuations(request, controller.signal);
+      if (!controller.signal.aborted) setGeneration({ ...snapshot, status: "ready", candidates });
+    } catch (error) {
+      if (!controller.signal.aborted) setGeneration({ ...snapshot, status: "error", message: (error as Error).message });
+    } finally {
+      if (controllerRef.current === controller) controllerRef.current = null;
+    }
+  }
+
+  function generateAtSelection() {
+    if (!validLength) return;
+    const fields = { text: draft, workId, targetChars: requestedChars, instruction };
+    if (mode === "end") {
+      void generate({ ...fields, mode: "end" });
+      return;
+    }
+    const editor = editorRef.current;
+    if (!editor) return;
+    const cursor = draftOffset(draft, editor.selectionStart);
+    if (!isInsertionBoundary(draft, cursor)) {
+      setFeedback("本文中の挿入位置を選び直してください");
+      return;
+    }
+    void generate({ ...fields, mode: "cursor", cursor });
+  }
+
+  function accept(candidate: string) {
+    if (current?.status !== "ready") return;
+    const request = current.request;
+    const offset = request.mode === "cursor" ? request.cursor : draft.length;
+    const text = insertContinuation(draft, offset, candidate);
+    caretAfterInsert.current = textareaOffset(text, offset + candidate.length);
+    changeDraft(text);
+    setFeedback("選んだ案を本文に挿入しました");
   }
 
   return (
     <div className="input-pane">
       <div className="input-toolbar">
-        <button onClick={() => fileRef.current?.click()}>テキストファイルを開く</button>
+        <button disabled={running} onClick={() => fileRef.current?.click()}>テキストファイルを開く</button>
         <input
           ref={fileRef}
           type="file"
@@ -50,16 +154,74 @@ export function InputPane({ draft, maxChars, markup, disabled, onDraft, onStart 
           </span>
         )}
         <span className="spacer" />
-        <button className="primary" disabled={disabled || !draft.trim() || over} onClick={onStart}>
+        <button className="primary" disabled={actionDisabled || running} onClick={onStart}>
           校正を開始
         </button>
       </div>
       <textarea
+        ref={editorRef}
+        aria-label="小説本文"
         value={draft}
-        placeholder="ここに校正したい本文を貼り付けてください（ハーメルン記法のまま貼り付けられます）"
-        onChange={(e) => onDraft(e.target.value)}
+        readOnly={running}
+        placeholder="小説の本文を貼り付けてください（ハーメルン記法のまま貼り付けられます）"
+        onChange={(e) => changeDraft(e.target.value)}
         spellCheck={false}
       />
+      <details className="continuation">
+        <summary>続きの提案</summary>
+        <div className="continuation-controls">
+          <label>
+            生成位置
+            <select disabled={running} value={mode} onChange={(event) => setMode(event.target.value === "cursor" ? "cursor" : "end")}>
+              <option value="end">本文末尾</option>
+              <option value="cursor">カーソル位置</option>
+            </select>
+          </label>
+          <label>
+            1案あたりの目安（字）
+            <input type="number" min={CONTINUATION_LIMITS.minChars} max={CONTINUATION_LIMITS.maxChars}
+              step={1} value={targetChars} disabled={running} aria-invalid={!validLength}
+              aria-describedby={validLength ? undefined : "continuation-length-error"}
+              onChange={(event) => setTargetChars(event.target.value)} />
+          </label>
+          <label className="continuation-instruction">
+            展開の指示（任意）
+            <input type="text" placeholder="例「ここで視点を変えない」" maxLength={CONTINUATION_LIMITS.instructionChars}
+              value={instruction} disabled={running} onChange={(event) => setInstruction(event.target.value)} />
+          </label>
+          {running ? (
+            <button onClick={() => { discardGeneration(); setFeedback("生成を中止しました"); }}>中止</button>
+          ) : (
+            <button className="primary" disabled={actionDisabled || !validLength} onClick={generateAtSelection}>
+              候補を生成
+            </button>
+          )}
+        </div>
+        {mode === "cursor" && <p className="muted">本文欄で挿入位置を選ぶと、その前後をつなぐ案を生成します。</p>}
+        {!validLength && <p className="level-error" id="continuation-length-error">100〜3,000の整数を入力してください。</p>}
+        <div role="status" className="muted">{running ? "候補を生成しています…" : feedback}</div>
+        {current?.status === "error" && <p role="alert" className="level-error">{current.message}</p>}
+        {current?.status === "ready" && (
+          <div className="continuation-candidates">
+            {current.candidates.map((candidate, index) => (
+              <article className="continuation-candidate" key={index}>
+                <header>
+                  <h2 id={`continuation-candidate-${index}`}>案{index + 1}</h2>
+                  <span className="muted">{Array.from(candidate.replace(/\r\n/g, "\n")).length.toLocaleString()}字</span>
+                </header>
+                <div className="continuation-preview" tabIndex={0} aria-labelledby={`continuation-candidate-${index}`}>{candidate}</div>
+                <button onClick={() => accept(candidate)}>案{index + 1}を採用</button>
+              </article>
+            ))}
+          </div>
+        )}
+        {current && !running && (
+          <div className="continuation-actions">
+            <button disabled={actionDisabled} onClick={() => void generate(current.request)}>同じ条件で再生成</button>
+            {current.status === "ready" && <button onClick={discardGeneration}>候補を破棄</button>}
+          </div>
+        )}
+      </details>
     </div>
   );
 }
