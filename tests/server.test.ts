@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
+import type { ContinuationEvent } from "../src/shared/continuation";
 import { analyzeMarkup } from "../src/shared/hameln";
 import { chunkBlocks, splitBlocks } from "../src/shared/paragraphs";
 import type { LocatedSuggestion, ProofreadEvent, Settings, SuggestionRaw } from "../src/shared/schema";
@@ -288,13 +289,13 @@ describe("proofreadChunk", () => {
 
 // ---- API 結合テスト ----
 
-async function readEvents(res: Response): Promise<ProofreadEvent[]> {
+async function readEvents<T = ProofreadEvent>(res: Response): Promise<T[]> {
   const body = await res.text();
   return body
     .split("\n\n")
     .map((frame) => frame.split("\n").find((l) => l.startsWith("data:")))
     .filter((l): l is string => !!l)
-    .map((l) => JSON.parse(l.slice(5).trim()) as ProofreadEvent);
+    .map((l) => JSON.parse(l.slice(5).trim()) as T);
 }
 
 function makeApp(queryFn: QueryFn, overrides: Partial<AppConfig> = {}) {
@@ -385,6 +386,84 @@ describe("POST /api/proofread", () => {
     expect((await post(app, { text: "本文", workId: "nope" })).status).toBe(400);
     expect((await post(app, { text: "あいうえおか", workId: null })).status).toBe(400);
     expect((await post(app, { text: "本文", workId: null, range: { fromParagraph: 0, toParagraph: 5 } })).status).toBe(400);
+  });
+});
+
+describe("POST /api/continuation", () => {
+  const candidates = ["\n月を見上げた。", "\n呼び声がした。", "\n目を閉じた。"];
+  const body = { text: "森を抜けた。\r\n扉は閉まった。", workId: "oregairu", targetChars: 500 };
+  const request = (app: ReturnType<typeof makeApp>["app"], body: unknown) =>
+    app.request("/api/continuation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("カーソル前後・文量・追加指示・作品設定を渡し、比較用の3案を返す", async () => {
+    const q = mockQuery(() => [initMsg(), resultMsg({ structured_output: { candidates } })]);
+    const { app } = makeApp(q);
+    const res = await request(app, { ...body, mode: "cursor", cursor: "森を抜けた。\r\n".length, instruction: "会話中心" });
+    expect(await readEvents<ContinuationEvent>(res)).toEqual([{ type: "result", candidates }]);
+    expect(q.calls).toHaveLength(1);
+    expect(JSON.parse(q.calls[0]!.prompt)).toMatchObject({
+      モード: "カーソル位置",
+      一案あたりの目安文字数: 500,
+      今回の展開の指示: "会話中心",
+      作品プロフィール: expect.stringContaining("比企谷"),
+      挿入位置の前の本文: "森を抜けた。\r\n",
+      挿入位置の後の本文: "扉は閉まった。",
+    });
+    expect(q.calls[0]!.options).toMatchObject({ tools: [], settingSources: [], strictMcpConfig: true, persistSession: false });
+  });
+
+  it("末尾モードは本文全体を手前に置き、作品と追加指示は省略できる", async () => {
+    const q = mockQuery(() => [initMsg(), resultMsg({ structured_output: { candidates } })]);
+    const { app } = makeApp(q);
+    const res = await request(app, { ...body, mode: "end", workId: null, targetChars: 3000 });
+    expect(await readEvents<ContinuationEvent>(res)).toEqual([{ type: "result", candidates }]);
+    expect(JSON.parse(q.calls[0]!.prompt)).toMatchObject({
+      モード: "末尾",
+      一案あたりの目安文字数: 3000,
+      今回の展開の指示: "",
+      作品プロフィール: null,
+      挿入位置の前の本文: body.text,
+      挿入位置の後の本文: "",
+    });
+  });
+
+  it("本文・文量・カーソル位置・作品・指示が不正ならモデルを呼ばない", async () => {
+    const q = mockQuery(() => []);
+    const { app } = makeApp(q, { maxChars: body.text.length });
+    const valid = { ...body, mode: "cursor", cursor: 0, targetChars: 100 };
+    for (const invalid of [
+      { text: "　\n" }, { text: "あ".repeat(body.text.length + 1) }, { cursor: body.text.length + 1 },
+      { text: "🌙", cursor: 1 }, { text: "前\r\n後", cursor: 2 }, { cursor: -1 },
+      { targetChars: 9 }, { targetChars: 3001 }, { targetChars: 100.5 }, { instruction: "あ".repeat(501) },
+      { workId: "unknown" },
+    ]) {
+      expect((await request(app, { ...valid, ...invalid })).status).toBe(400);
+    }
+    expect(q.calls).toHaveLength(0);
+  });
+
+  it("認証条件を満たさない場合や、候補が重複した場合にエラーを返す", async () => {
+    const q = mockQuery((_prompt, _options, call) => call === 1
+      ? [initMsg({ apiKeySource: "ANTHROPIC_API_KEY" }), resultMsg({ structured_output: { candidates } })]
+      : [initMsg(), resultMsg({ structured_output: { candidates: ["同じ", "同じ", "違う"] } })]);
+    const { app } = makeApp(q);
+    const run = async () => readEvents<ContinuationEvent>(await request(app, { ...body, mode: "end" }));
+    expect(await run()).toEqual([{ type: "error", message: expect.stringContaining("認証") }]);
+    expect(await run()).toEqual([{ type: "error", message: expect.stringContaining("出力形式") }]);
+  });
+
+  it("クライアントが応答を閉じるとモデルの実行を中止する", async () => {
+    const modelStopped = new AbortController();
+    const stopped = new Promise<void>((resolve) => modelStopped.signal.addEventListener("abort", () => resolve(), { once: true }));
+    const { app } = makeApp(async function* ({ options }) {
+      const signal = options!.abortController!.signal;
+      yield initMsg();
+      if (!signal.aborted) await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      modelStopped.abort();
+    });
+    const res = await request(app, { ...body, mode: "end" });
+    await res.body!.cancel();
+    await stopped;
   });
 });
 

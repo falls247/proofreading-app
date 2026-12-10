@@ -1,3 +1,4 @@
+import { ContinuationResultSchema, type ContinuationEvent, type ContinuationRequest } from "../shared/continuation";
 import type { ProofreadEvent, ProofreadRequest, Settings, SettingsResponse } from "../shared/schema";
 
 export async function fetchSettings(): Promise<SettingsResponse> {
@@ -23,12 +24,14 @@ export async function saveSettings(settings: Settings): Promise<SaveResult> {
  * 校正を実行し、SSE形式のレスポンスを逐次パースして onEvent に渡す。
  * EventSource は POST できないため fetch + ReadableStream で読む。
  */
-export async function streamProofread(
-  body: ProofreadRequest,
-  onEvent: (ev: ProofreadEvent) => void,
+async function streamEvents<T>(
+  path: string,
+  body: unknown,
+  onEvent: (ev: T) => void,
   signal: AbortSignal,
+  errorLabel: string,
 ): Promise<void> {
-  const res = await fetch("/api/proofread", {
+  const res = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -36,7 +39,7 @@ export async function streamProofread(
   });
   if (!res.ok || !res.body) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error ?? `校正を開始できませんでした（HTTP ${res.status}）`);
+    throw new Error(err.error ?? `${errorLabel}（HTTP ${res.status}）`);
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -52,7 +55,22 @@ export async function streamProofread(
         .filter((l) => l.startsWith("data:"))
         .map((l) => l.slice(5).replace(/^ /, ""))
         .join("\n");
-      if (data) onEvent(JSON.parse(data) as ProofreadEvent);
+      if (data) onEvent(JSON.parse(data) as T);
     }
   }
+}
+
+export function streamProofread(body: ProofreadRequest, onEvent: (ev: ProofreadEvent) => void, signal: AbortSignal): Promise<void> {
+  return streamEvents("/api/proofread", body, onEvent, signal, "校正を開始できませんでした");
+}
+
+export async function generateContinuations(body: ContinuationRequest, signal: AbortSignal): Promise<string[]> {
+  let event: ContinuationEvent | undefined;
+  await streamEvents<ContinuationEvent>("/api/continuation", body, (next) => {
+    event = next;
+  }, signal, "候補の生成を開始できませんでした");
+  if (event?.type === "error") throw new Error(event.message);
+  const result = ContinuationResultSchema.safeParse(event);
+  if (!result.success) throw new Error("候補を受信できませんでした。再試行してください");
+  return result.data.candidates;
 }

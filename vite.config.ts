@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: "127.0.0.1",
-    port: 5173,
+    port: 8792,
     proxy: {
       // "/api" だと src/web/api.ts の読み込み（/api.ts）まで転送されるため末尾スラッシュ付きにする
       "/api/": { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false },
