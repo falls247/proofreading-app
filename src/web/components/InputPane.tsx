@@ -6,6 +6,7 @@ import {
 import { analyzeMarkup } from "../../shared/hameln";
 import type { MarkupSettings } from "../../shared/schema";
 import { generateContinuations } from "../api";
+import { loadContinuationPrefs, saveContinuationPrefs } from "../continuationPrefs";
 
 interface Props {
   draft: string;
@@ -29,8 +30,9 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const caretAfterInsert = useRef<{ position: number; scrollTop: number } | null>(null);
-  const [mode, setMode] = useState<ContinuationMode>("cursor");
-  const [targetChars, setTargetChars] = useState(String(CONTINUATION_LIMITS.defaultChars));
+  const [initialPrefs] = useState(loadContinuationPrefs);
+  const [mode, setMode] = useState<ContinuationMode>(initialPrefs.mode);
+  const [targetChars, setTargetChars] = useState(String(initialPrefs.targetChars));
   const [instruction, setInstruction] = useState("");
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -96,6 +98,7 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
 
   async function generate(request: ContinuationRequest) {
     if (actionDisabled || running) return;
+    saveContinuationPrefs({ mode: request.mode, targetChars: request.targetChars });
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -212,7 +215,9 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
           )}
         </div>
         {mode === "cursor" && <p className="muted">本文欄で挿入位置を選ぶと、その前後をつなぐ案を生成します。</p>}
-        {!validLength && <p className="level-error" id="continuation-length-error">100〜3,000の整数を入力してください。</p>}
+        {!validLength && <p className="level-error" id="continuation-length-error">
+          {CONTINUATION_LIMITS.minChars.toLocaleString()}〜{CONTINUATION_LIMITS.maxChars.toLocaleString()}の整数を入力してください。
+        </p>}
         <div role="status" className="muted">{running ? "候補を生成しています…" : feedback}</div>
         {current?.status === "error" && <p role="alert" className="level-error">{current.message}</p>}
         {current?.status === "ready" && (

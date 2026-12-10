@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseContinuationPrefs } from "../src/web/continuationPrefs";
 import { draftOffset, insertContinuation, isInsertionBoundary, prepareContinuation, textareaOffset } from "../src/shared/continuation";
 
 describe("続きの挿入位置", () => {
@@ -40,5 +41,20 @@ describe("続きの挿入位置", () => {
   it("案の改行コードを本文に合わせる", () => {
     expect(prepareContinuation("前\r\n後", 1, "一\n二\r\n三\n")).toBe("一\r\n二\r\n三\r\n");
     expect(prepareContinuation("前\n後", 1, "一\r\n二\r三\n")).toBe("一\n二\n三\n");
+  });
+});
+
+describe("続きの提案の操作設定", () => {
+  it("保存値がなければ初期値（カーソル位置・100字）を使い、保存した値を復元する", () => {
+    expect(parseContinuationPrefs(null)).toEqual({ mode: "cursor", targetChars: 100 });
+    expect(parseContinuationPrefs('{"mode":"end","targetChars":3000}')).toEqual({ mode: "end", targetChars: 3000 });
+    expect(parseContinuationPrefs('{"mode":"end","targetChars":10}')).toEqual({ mode: "end", targetChars: 10 });
+  });
+
+  it("壊れた保存値や範囲外の項目は初期値に戻す", () => {
+    expect(parseContinuationPrefs("{")).toEqual({ mode: "cursor", targetChars: 100 });
+    expect(parseContinuationPrefs('{"mode":"side","targetChars":500}')).toEqual({ mode: "cursor", targetChars: 500 });
+    expect(parseContinuationPrefs('{"mode":"end","targetChars":100.5}')).toEqual({ mode: "end", targetChars: 100 });
+    expect(parseContinuationPrefs('{"mode":"end","targetChars":9}')).toEqual({ mode: "end", targetChars: 100 });
   });
 });

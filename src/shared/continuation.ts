@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 export const CONTINUATION_LIMITS = {
-  minChars: 100,
+  minChars: 10,
   maxChars: 3000,
-  defaultChars: 500,
+  defaultChars: 100,
   instructionChars: 500,
   candidates: 3,
 } as const;

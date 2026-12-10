@@ -434,7 +434,7 @@ describe("POST /api/continuation", () => {
     for (const invalid of [
       { text: "　\n" }, { text: "あ".repeat(body.text.length + 1) }, { cursor: body.text.length + 1 },
       { text: "🌙", cursor: 1 }, { text: "前\r\n後", cursor: 2 }, { cursor: -1 },
-      { targetChars: 99 }, { targetChars: 3001 }, { targetChars: 100.5 }, { instruction: "あ".repeat(501) },
+      { targetChars: 9 }, { targetChars: 3001 }, { targetChars: 100.5 }, { instruction: "あ".repeat(501) },
       { workId: "unknown" },
     ]) {
       expect((await request(app, { ...valid, ...invalid })).status).toBe(400);
