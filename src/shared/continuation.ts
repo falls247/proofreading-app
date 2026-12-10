@@ -49,6 +49,22 @@ export function isInsertionBoundary(text: string, offset: number): boolean {
     !(left >= 0xd800 && left <= 0xdbff && right >= 0xdc00 && right <= 0xdfff);
 }
 
+/** 字下げの全角空白や開き括弧で始まる案は、新しい行から始まる文とみなす。 */
+const LINE_START = /^[\u3000「『（(【〈《〔［“]/;
+
+/**
+ * 採用する案を本文に合わせる。改行コードは本文に CRLF があれば CRLF、なければ LF に揃える。
+ * 末尾モードでは、本文の最終行に文字があり、案が新しい行から始まる文なら、案の前に改行を補う。
+ * 地の文で始まる案は、台詞の直後の「と言った。」のように同じ行へ続く場合があるため改行を補わない。
+ */
+export function prepareContinuation(text: string, mode: ContinuationMode, candidate: string): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const normalized = candidate.replace(/\r\n|\r|\n/g, eol);
+  if (mode !== "end" || /[\r\n]/.test(normalized[0] ?? "") || !LINE_START.test(normalized)) return normalized;
+  const lastLine = text.slice(Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r")) + 1);
+  return lastLine.trim() ? eol + normalized : normalized;
+}
+
 export function insertContinuation(text: string, offset: number, candidate: string): string {
   return text.slice(0, offset) + candidate + text.slice(offset);
 }

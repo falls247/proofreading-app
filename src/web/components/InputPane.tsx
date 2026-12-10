@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  CONTINUATION_LIMITS, draftOffset, insertContinuation, isInsertionBoundary, textareaOffset,
+  CONTINUATION_LIMITS, draftOffset, insertContinuation, isInsertionBoundary, prepareContinuation, textareaOffset,
   type ContinuationMode, type ContinuationRequest,
 } from "../../shared/continuation";
 import { analyzeMarkup } from "../../shared/hameln";
@@ -123,8 +123,9 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
     if (current?.status !== "ready") return;
     const request = current.request;
     const offset = request.mode === "cursor" ? request.cursor : draft.length;
-    const text = insertContinuation(draft, offset, candidate);
-    caretAfterInsert.current = textareaOffset(text, offset + candidate.length);
+    const inserted = prepareContinuation(draft, request.mode, candidate);
+    const text = insertContinuation(draft, offset, inserted);
+    caretAfterInsert.current = textareaOffset(text, offset + inserted.length);
     changeDraft(text);
     setFeedback("選んだ案を本文に挿入しました");
   }

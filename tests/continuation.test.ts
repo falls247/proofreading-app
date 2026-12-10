@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftOffset, insertContinuation, isInsertionBoundary, textareaOffset } from "../src/shared/continuation";
+import { draftOffset, insertContinuation, isInsertionBoundary, prepareContinuation, textareaOffset } from "../src/shared/continuation";
 
 describe("続きの挿入位置", () => {
   it("CRLF付きの下書きとtextareaのオフセットを相互変換できる", () => {
@@ -20,5 +20,20 @@ describe("続きの挿入位置", () => {
     const draft = "前🌙\r\n後";
     expect([0, 1, 3, 5, 6].every((offset) => isInsertionBoundary(draft, offset))).toBe(true);
     expect([-1, 1.5, 2, 4, 7].some((offset) => isInsertionBoundary(draft, offset))).toBe(false);
+  });
+
+  it("末尾モードで新しい行から始まる案だけ、最終行の後に改行を補う", () => {
+    expect(prepareContinuation("扉を開けた。", "end", "「待って」")).toBe("\n「待って」");
+    expect(prepareContinuation("扉を開けた。\r\n後", "end", "　振り向いた。")).toBe("\r\n　振り向いた。");
+    expect(prepareContinuation("「待って」", "end", "と彼女は言った。")).toBe("と彼女は言った。");
+    expect(prepareContinuation("扉を開けた。\n", "end", "「待って」")).toBe("「待って」");
+    expect(prepareContinuation("扉を開けた。\n　", "end", "「待って」")).toBe("「待って」");
+    expect(prepareContinuation("扉を開けた。", "end", "\n「待って」")).toBe("\n「待って」");
+    expect(prepareContinuation("扉を開けた。", "cursor", "「待って」")).toBe("「待って」");
+  });
+
+  it("案の改行コードを本文に合わせる", () => {
+    expect(prepareContinuation("前\r\n後", "cursor", "一\n二\r\n三\n")).toBe("一\r\n二\r\n三\r\n");
+    expect(prepareContinuation("前\n後", "cursor", "一\r\n二\r三\n")).toBe("一\n二\n三\n");
   });
 });
