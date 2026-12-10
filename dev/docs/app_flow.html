@@ -524,7 +524,7 @@ footer { color: var(--muted); font-size: 0.8rem; padding: 10px 0 40px; }
     <div class="panel">
       <h4>開発時と本番時の違い</h4>
       <ul class="tight">
-        <li><code>npm run dev</code>: Vite（5173番）が画面を配信し、<code>/api/</code> だけを 8791番のサーバーへ転送する。サーバーは <code>tsx watch</code> で自動再起動。</li>
+        <li><code>npm run dev</code>: Vite（8792番）が画面を配信し、<code>/api/</code> だけを 8791番のサーバーへ転送する。サーバーは <code>tsx watch</code> で自動再起動。</li>
         <li><code>npm run build</code> → <code>npm start</code>: 8791番のサーバーが <code>dist/</code> の画面も配信する。</li>
       </ul>
     </div>
@@ -570,7 +570,7 @@ footer { color: var(--muted); font-size: 0.8rem; padding: 10px 0 40px; }
     <div>
       <div class="lane-title" style="background:var(--b-bg);color:var(--b-fg)">画面 <span class="mono small">src/web/App.tsx</span></div>
       <ol class="flow">
-        <li style="--k:var(--b)"><b class="t">ページを開く</b>開発時は <code>http://127.0.0.1:5173</code>、本番時は <code>http://127.0.0.1:8791</code>。</li>
+        <li style="--k:var(--b)"><b class="t">ページを開く</b>開発時は <code>http://127.0.0.1:8792</code>、本番時は <code>http://127.0.0.1:8791</code>。</li>
         <li style="--k:var(--f)"><b class="t">作業状態の復元</b><code>loadStoredState()</code>: localStorage から前回の本文・提案・判断を復元。保存時に校正中だった場合、未完了のチャンクは「ページの再読み込みにより中断されました」として失敗扱いにする。</li>
         <li style="--k:var(--b)"><b class="t">設定の取得</b><code>GET /api/settings</code>。サーバーはアカウント確認で数秒かかるため、失敗したら1秒おきに再試行（最大15回）。3回目以降は「サーバーの起動を待っています…」を表示。
           <div class="out"><span class="chip ng">15回失敗 → 「npm run dev を確認」と表示</span></div>

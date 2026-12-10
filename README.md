@@ -24,7 +24,7 @@ Anthropic は、事前承認なしに第三者向けの製品で claude.ai ロ�
 ```bash
 npm install
 cp .env.example .env   # 任意。モデルや並列数を変える場合のみ
-npm run dev            # API: http://127.0.0.1:8791 / 画面: http://127.0.0.1:5173
+npm run dev            # API: http://127.0.0.1:8791 / 画面: http://127.0.0.1:8792
 ```
 
 本番ビルドで使う場合:
