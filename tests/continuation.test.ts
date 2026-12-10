@@ -22,18 +22,23 @@ describe("続きの挿入位置", () => {
     expect([-1, 1.5, 2, 4, 7].some((offset) => isInsertionBoundary(draft, offset))).toBe(false);
   });
 
-  it("末尾モードで新しい行から始まる案だけ、最終行の後に改行を補う", () => {
-    expect(prepareContinuation("扉を開けた。", "end", "「待って」")).toBe("\n「待って」");
-    expect(prepareContinuation("扉を開けた。\r\n後", "end", "　振り向いた。")).toBe("\r\n　振り向いた。");
-    expect(prepareContinuation("「待って」", "end", "と彼女は言った。")).toBe("と彼女は言った。");
-    expect(prepareContinuation("扉を開けた。\n", "end", "「待って」")).toBe("「待って」");
-    expect(prepareContinuation("扉を開けた。\n　", "end", "「待って」")).toBe("「待って」");
-    expect(prepareContinuation("扉を開けた。", "end", "\n「待って」")).toBe("\n「待って」");
-    expect(prepareContinuation("扉を開けた。", "cursor", "「待って」")).toBe("「待って」");
+  it("行末への挿入で新しい行から始まる案だけ、前に改行を補う", () => {
+    const end = (text: string, candidate: string) => prepareContinuation(text, text.length, candidate);
+    expect(end("扉を開けた。", "「待って」")).toBe("\n「待って」");
+    expect(end("扉を開けた。\r\n後", "　振り向いた。")).toBe("\r\n　振り向いた。");
+    expect(end("「待って」", "と彼女は言った。")).toBe("と彼女は言った。");
+    expect(end("扉を開けた。\n", "「待って」")).toBe("「待って」");
+    expect(end("扉を開けた。\n　", "「待って」")).toBe("「待って」");
+    expect(end("扉を開けた。", "\n「待って」")).toBe("\n「待って」");
+    // 本文途中の行末には補い、行の途中や行頭には補わない
+    const text = "扉を開けた。\r\n　俺は座った。";
+    expect(prepareContinuation(text, "扉を開けた。".length, "「待って」")).toBe("\r\n「待って」");
+    expect(prepareContinuation(text, "扉を".length, "「待って」")).toBe("「待って」");
+    expect(prepareContinuation(text, "扉を開けた。\r\n".length, "「待って」")).toBe("「待って」");
   });
 
   it("案の改行コードを本文に合わせる", () => {
-    expect(prepareContinuation("前\r\n後", "cursor", "一\n二\r\n三\n")).toBe("一\r\n二\r\n三\r\n");
-    expect(prepareContinuation("前\n後", "cursor", "一\r\n二\r三\n")).toBe("一\n二\n三\n");
+    expect(prepareContinuation("前\r\n後", 1, "一\n二\r\n三\n")).toBe("一\r\n二\r\n三\r\n");
+    expect(prepareContinuation("前\n後", 1, "一\r\n二\r三\n")).toBe("一\n二\n三\n");
   });
 });

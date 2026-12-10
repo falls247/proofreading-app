@@ -54,14 +54,17 @@ const LINE_START = /^[\u3000「『（(【〈《〔［“]/;
 
 /**
  * 採用する案を本文に合わせる。改行コードは本文に CRLF があれば CRLF、なければ LF に揃える。
- * 末尾モードでは、本文の最終行に文字があり、案が新しい行から始まる文なら、案の前に改行を補う。
+ * 挿入位置が行末（後ろが本文の終わりか改行）で、その行に文字があり、案が新しい行から始まる文なら、案の前に改行を補う。
  * 地の文で始まる案は、台詞の直後の「と言った。」のように同じ行へ続く場合があるため改行を補わない。
+ * 行の途中への挿入では行を分けない。
  */
-export function prepareContinuation(text: string, mode: ContinuationMode, candidate: string): string {
+export function prepareContinuation(text: string, offset: number, candidate: string): string {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const normalized = candidate.replace(/\r\n|\r|\n/g, eol);
-  if (mode !== "end" || /[\r\n]/.test(normalized[0] ?? "") || !LINE_START.test(normalized)) return normalized;
-  const lastLine = text.slice(Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r")) + 1);
+  const before = text.slice(0, offset);
+  const atLineEnd = offset === text.length || /[\r\n]/.test(text[offset]!);
+  if (!atLineEnd || /[\r\n]/.test(normalized[0] ?? "") || !LINE_START.test(normalized)) return normalized;
+  const lastLine = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
   return lastLine.trim() ? eol + normalized : normalized;
 }
 

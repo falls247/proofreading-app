@@ -28,8 +28,8 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
   const fileRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  const caretAfterInsert = useRef<number | null>(null);
-  const [mode, setMode] = useState<ContinuationMode>("end");
+  const caretAfterInsert = useRef<{ position: number; scrollTop: number } | null>(null);
+  const [mode, setMode] = useState<ContinuationMode>("cursor");
   const [targetChars, setTargetChars] = useState(String(CONTINUATION_LIMITS.defaultChars));
   const [instruction, setInstruction] = useState("");
   const [generation, setGeneration] = useState<Generation | null>(null);
@@ -58,13 +58,23 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
     }
   }, [generation, current]);
 
+  // 本文欄に触れる前のカーソルは先頭にあるため、本文末尾に置いてからカーソル位置モードで使う
   useLayoutEffect(() => {
-    const position = caretAfterInsert.current;
     const editor = editorRef.current;
-    if (position === null || !editor) return;
+    editor?.setSelectionRange(editor.value.length, editor.value.length);
+  }, []);
+
+  // 採用直後は表示位置を戻してから選択し、focus で必要な分だけカーソルが見える位置へ動かす。
+  // Chrome の setSelectionRange はスクロールせず、focus は保持中の選択位置（値の更新直後は末尾）へ動かすため、この順で呼ぶ。
+  useLayoutEffect(() => {
+    const caret = caretAfterInsert.current;
+    const editor = editorRef.current;
+    if (caret === null || !editor) return;
     caretAfterInsert.current = null;
+    editor.blur();
+    editor.scrollTop = caret.scrollTop;
+    editor.setSelectionRange(caret.position, caret.position);
     editor.focus();
-    editor.setSelectionRange(position, position);
   }, [draft]);
 
   function discardGeneration() {
@@ -123,9 +133,12 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
     if (current?.status !== "ready") return;
     const request = current.request;
     const offset = request.mode === "cursor" ? request.cursor : draft.length;
-    const inserted = prepareContinuation(draft, request.mode, candidate);
+    const inserted = prepareContinuation(draft, offset, candidate);
     const text = insertContinuation(draft, offset, inserted);
-    caretAfterInsert.current = textareaOffset(text, offset + inserted.length);
+    caretAfterInsert.current = {
+      position: textareaOffset(text, offset + inserted.length),
+      scrollTop: editorRef.current?.scrollTop ?? 0,
+    };
     changeDraft(text);
     setFeedback("選んだ案を本文に挿入しました");
   }
