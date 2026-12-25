@@ -8,11 +8,15 @@ import { findNonSubscriptionAuthVars } from "./childEnv";
 import { loadConfig } from "./config";
 import { createApp } from "./routes";
 import { SettingsStore } from "./settingsStore";
+import { selectProvider } from "./providerConfig";
 
 const HOST = "127.0.0.1";
 
+const selected = selectProvider();
+process.loadEnvFile(selected.path);
+
 const authVars = findNonSubscriptionAuthVars();
-if (authVars.length > 0) {
+if (selected.provider === "anthropic" && authVars.length > 0) {
   console.error(
     [
       "サブスクリプション以外の認証・接続先を指定する環境変数が設定されているため起動を中止しました。",
@@ -24,14 +28,14 @@ if (authVars.length > 0) {
   process.exit(1);
 }
 
-const config = loadConfig();
+const config = loadConfig(selected.provider);
 const store = new SettingsStore(config.settingsPath);
 await store.load(); // 初回起動時は既定設定（俺ガイルのプロファイル含む）を書き出す
 
 const cwd = mkdtempSync(join(tmpdir(), "proofreading-app-"));
 
 // ログイン中のアカウントを確認する（メッセージは送らないので利用枠は消費しない）
-try {
+if (selected.provider === "anthropic") try {
   const info = await fetchAccountInfo(cwd);
   const result = checkAccount(info);
   if (result.error) {
@@ -44,7 +48,7 @@ try {
   console.warn(`[server] 警告: アカウント情報を取得できませんでした（校正時に認証を再確認します）: ${(e as Error).message}`);
 }
 
-const app = createApp({ config, store, cwd });
+const app = createApp({ config, store, cwd, provider: selected.provider });
 
 if (process.env.NODE_ENV === "production") {
   const root = resolve("dist");
