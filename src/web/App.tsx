@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { applyDecisions } from "../shared/apply";
 import { analyzeMarkup } from "../shared/hameln";
-import type { Category, Settings, SettingsResponse } from "../shared/schema";
-import { fetchSettings, saveSettings, streamProofread } from "./api";
+import type { Category, RuntimeConfig, Settings, SettingsResponse } from "../shared/schema";
+import { fetchConfig, fetchSettings, saveSettings, streamProofread } from "./api";
 import { DiffView, type Selection } from "./components/DiffView";
 import { InputPane } from "./components/InputPane";
 import { ProgressBar } from "./components/ProgressBar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SuggestionList, type StatusFilter } from "./components/SuggestionList";
 import { WorkSelector } from "./components/WorkSelector";
+import { formatProvider, reviewToolbarRuntimeLabel } from "./runtimeInfo";
 import { initialState, loadStoredState, reducer, storeState, type ChunkState, type Decision } from "./state";
 
 function timestamp(d = new Date()): string {
@@ -28,6 +29,7 @@ const isEditable = (el: EventTarget | null) =>
 export function App() {
   const [state, dispatch] = useReducer(reducer, undefined, () => loadStoredState() ?? initialState);
   const [settingsData, setSettingsData] = useState<SettingsResponse | null>(null);
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfig | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -40,23 +42,29 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      let loadedConfig = false;
       for (let attempt = 0; ; attempt++) {
-        try {
-          const data = await fetchSettings();
-          if (!cancelled) {
-            setSettingsData(data);
-            setLoadError(null);
-          }
-          return;
-        } catch (e) {
-          if (cancelled) return;
-          if (attempt >= 14) {
-            setLoadError(`${(e as Error).message}。サーバーが起動しているか確認してください（npm run dev）。`);
-            return;
-          }
-          if (attempt >= 2) setLoadError("サーバーの起動を待っています…");
-          await new Promise((r) => setTimeout(r, 1000));
+        const [settingsResult, configResult] = await Promise.allSettled([
+          fetchSettings(),
+          loadedConfig ? Promise.resolve(null) : fetchConfig(),
+        ]);
+        if (cancelled) return;
+        if (configResult.status === "fulfilled" && configResult.value) {
+          loadedConfig = true;
+          setRuntimeConfig(configResult.value);
         }
+        if (settingsResult.status === "fulfilled") {
+          setSettingsData(settingsResult.value);
+          setLoadError(null);
+          return;
+        }
+        if (attempt >= 14) {
+          const reason = settingsResult.reason instanceof Error ? settingsResult.reason.message : String(settingsResult.reason);
+          setLoadError(`${reason}。サーバーが起動しているか確認してください（npm run dev）。`);
+          return;
+        }
+        if (attempt >= 2) setLoadError("サーバーの起動を待っています…");
+        await new Promise((r) => setTimeout(r, 1000));
       }
     })();
     return () => {
@@ -224,11 +232,27 @@ export function App() {
   }
 
   const accepted = Object.values(state.decisions).filter((d) => d === "accepted").length;
+  const reviewRuntimeLabel = state.meta ? reviewToolbarRuntimeLabel(state.meta, runtimeConfig) : null;
 
   return (
     <div className="app">
       <header className="header">
-        <h1>小説校正ツール</h1>
+        <div className="header-title">
+          <h1>小説校正ツール</h1>
+          {runtimeConfig && (
+            <div
+              className="runtime-badge"
+              aria-label="使用中のモデル設定"
+              title={`プロバイダー: ${formatProvider(runtimeConfig.provider)} / モデル: ${runtimeConfig.model} / effort: ${runtimeConfig.effort}`}
+            >
+              <span>{formatProvider(runtimeConfig.provider)}</span>
+              <span className="runtime-sep" aria-hidden="true">/</span>
+              <span className="runtime-model">{runtimeConfig.model}</span>
+              <span className="runtime-sep" aria-hidden="true">/</span>
+              <span>effort: {runtimeConfig.effort}</span>
+            </div>
+          )}
+        </div>
         {settings && <WorkSelector works={settings.works} value={activeWorkId} disabled={state.running} onChange={(id) => void changeWork(id)} />}
         <button disabled={!settingsData || state.running} onClick={() => setShowSettings(true)}>
           設定
@@ -266,7 +290,8 @@ export function App() {
                 <span className="muted">採用 {accepted}件を反映</span>
                 {state.meta && (
                   <span className="meta muted">
-                    作品: {state.meta.workTitle ?? "なし"} ／ 設定: {formatDate(state.meta.settingsUpdatedAt)} ／ {state.meta.model}
+                    作品: {state.meta.workTitle ?? "なし"} ／ 設定: {formatDate(state.meta.settingsUpdatedAt)}
+                    {reviewRuntimeLabel ? ` ／ ${reviewRuntimeLabel}` : ""}
                   </span>
                 )}
               </div>

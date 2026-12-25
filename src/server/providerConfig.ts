@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import type { Provider } from "../shared/schema";
 
-export type Provider = "anthropic" | "openai";
+export type { Provider };
 
 /** 起動時にプロバイダーを確定する。両方ある場合は設定の曖昧さを拒否する。 */
 export function selectProvider(directory = process.cwd()): { provider: Provider; path: string } {

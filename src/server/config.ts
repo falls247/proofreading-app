@@ -1,8 +1,5 @@
 import { resolve } from "node:path";
-import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
-import type { Provider } from "./providerConfig";
-
-const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
+import { EFFORT_LEVELS, type EffortLevel, type Provider } from "../shared/schema";
 
 function intEnv(name: string, fallback: number, min: number): number {
   const raw = process.env[name];
@@ -24,7 +21,7 @@ export interface AppConfig {
 
 export function loadConfig(provider: Provider = "anthropic"): AppConfig {
   const effort = (process.env.PROOFREAD_EFFORT || "medium") as EffortLevel;
-  if (!EFFORTS.includes(effort)) throw new Error(`PROOFREAD_EFFORT は ${EFFORTS.join(" / ")} のいずれかです`);
+  if (!EFFORT_LEVELS.includes(effort)) throw new Error(`PROOFREAD_EFFORT は ${EFFORT_LEVELS.join(" / ")} のいずれかです`);
   return {
     model: process.env.PROOFREAD_MODEL || (provider === "openai" ? "gpt-6.3-astra" : "claude-opus-5-5"),
     effort,

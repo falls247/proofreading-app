@@ -1,5 +1,5 @@
 import { buildConflictMap } from "../shared/apply";
-import type { LocatedSuggestion, ProofreadEvent, UnlocatedSuggestion } from "../shared/schema";
+import type { EffortLevel, LocatedSuggestion, ProofreadEvent, Provider, UnlocatedSuggestion } from "../shared/schema";
 
 export type Decision = "pending" | "accepted" | "rejected";
 
@@ -16,6 +16,8 @@ export interface ReviewMeta {
   workTitle: string | null;
   settingsUpdatedAt: string;
   model: string;
+  effort?: EffortLevel;
+  provider?: Provider;
   startedAt: string;
 }
 
@@ -103,6 +105,8 @@ function applyEvent(state: AppState, ev: ProofreadEvent, startedAt?: string): Ap
           workTitle: ev.workTitle,
           settingsUpdatedAt: ev.settingsUpdatedAt,
           model: ev.model,
+          effort: ev.effort,
+          provider: ev.provider,
           startedAt: startedAt ?? state.meta?.startedAt ?? new Date().toISOString(),
         },
       };

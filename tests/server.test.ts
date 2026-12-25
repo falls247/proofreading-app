@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { ContinuationEvent } from "../src/shared/continuation";
 import { analyzeMarkup } from "../src/shared/hameln";
 import { chunkBlocks, splitBlocks } from "../src/shared/paragraphs";
-import type { LocatedSuggestion, ProofreadEvent, Settings, SuggestionRaw } from "../src/shared/schema";
+import type { LocatedSuggestion, ProofreadEvent, Provider, Settings, SuggestionRaw } from "../src/shared/schema";
 import { protectedTerms, singleCharTerms } from "../src/shared/terms";
 import { buildChildEnv, findNonSubscriptionAuthVars } from "../src/server/childEnv";
 import type { AppConfig } from "../src/server/config";
@@ -298,7 +298,7 @@ async function readEvents<T = ProofreadEvent>(res: Response): Promise<T[]> {
     .map((l) => JSON.parse(l.slice(5).trim()) as T);
 }
 
-function makeApp(queryFn: QueryFn, overrides: Partial<AppConfig> = {}) {
+function makeApp(queryFn: QueryFn, overrides: Partial<AppConfig> = {}, provider?: Provider) {
   const dir = mkdtempSync(join(tmpdir(), "proofread-app-"));
   const config: AppConfig = {
     model: "claude-opus-5-5",
@@ -311,7 +311,7 @@ function makeApp(queryFn: QueryFn, overrides: Partial<AppConfig> = {}) {
     ...overrides,
   };
   const store = new SettingsStore(config.settingsPath);
-  return { app: createApp({ config, store, cwd: dir, queryFn, retryDelayMs: 0, log: () => {} }), store };
+  return { app: createApp({ config, store, cwd: dir, provider, queryFn, retryDelayMs: 0, log: () => {} }), store };
 }
 
 const post = (app: ReturnType<typeof makeApp>["app"], body: unknown) =>
@@ -337,7 +337,7 @@ describe("POST /api/proofread", () => {
     ]);
     const { app } = makeApp(q);
     const events = await readEvents(await post(app, { text: TEXT, workId: "oregairu" }));
-    expect(events[0]!.type).toBe("meta");
+    expect(events[0]).toMatchObject({ type: "meta", model: "claude-opus-5-5", effort: "medium", provider: "anthropic" });
     expect(events.at(-1)).toEqual({ type: "done", ok: true });
     const result = events.find((e) => e.type === "chunk_result");
     if (result?.type !== "chunk_result") throw new Error("no result");
@@ -464,6 +464,28 @@ describe("POST /api/continuation", () => {
     const res = await request(app, { ...body, mode: "end" });
     await res.body!.cancel();
     await stopped;
+  });
+});
+
+describe("GET /api/config", () => {
+  it("現在の provider・model・effort のみを読み取り専用で返す", async () => {
+    const { app } = makeApp(mockQuery(() => []));
+    const res = await app.request("/api/config");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      effort: "medium",
+    });
+
+    const openai = makeApp(mockQuery(() => []), { model: "gpt-6.2-sol", effort: "high" }, "openai").app;
+    const res2 = await openai.request("/api/config");
+    expect(res2.status).toBe(200);
+    expect(await res2.json()).toEqual({
+      provider: "openai",
+      model: "gpt-6.2-sol",
+      effort: "high",
+    });
   });
 });
 
