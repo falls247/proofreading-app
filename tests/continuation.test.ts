@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseContinuationPrefs } from "../src/web/continuationPrefs";
-import { draftOffset, insertContinuation, isInsertionBoundary, prepareContinuation, textareaOffset } from "../src/shared/continuation";
+import { draftOffset, insertContinuation, isInsertionBoundary, prepareContinuation, textareaOffset, wrapRuby } from "../src/shared/continuation";
+
+it("選択範囲をルビ記法で囲み、読みの入力位置を返す", () => {
+  expect(wrapRuby("前\r\n漢字後", 2, 4)).toEqual({ text: "前\r\n|漢字《》後", position: 6 });
+});
 
 describe("続きの挿入位置", () => {
   it("CRLF付きの下書きとtextareaのオフセットを相互変換できる", () => {
