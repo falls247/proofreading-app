@@ -36,7 +36,7 @@
 
 ## 処理の流れ
 
-プロバイダー切替はルート `sw`（`bin.sw`）または `npm run sw` から `src/cli/sw.ts` を起動し、`switchProvider.ts` の `detectProviderState`・`runInteractiveSwitch`・`switchProvider` が `.env.anthropic` と `.env.openai` を `.env.profiles/` への退避・復元で非破壊に切り替える。サーバー起動時は `index.ts` の `selectProvider` が設定ファイルを確定し、`loadConfig` と `SettingsStore.load` を経て `createApp` を起動する。校正要求は `routes.ts` の `proofreadChunk`、続き生成は `runStructuredQuery` に渡る。OpenAI は `codex.ts` の `runCodexQuery` から `rpcProcess.ts` と `rpcTransport.ts` を介して app-server に接続する。本文送信前に ChatGPT 認証とツール隔離を確認し、構造化出力を検証する。Claude は `buildQueryOptions` で子プロセスを制限し、`checkSession` で認証とツールを検証する。
+プロバイダー切替はルート `sw`（`bin.sw`）または `npm run sw` から `src/cli/sw.ts` を起動し、`switchProvider.ts` の `detectProviderState`・`runInteractiveSwitch`・`switchProvider` が `.env.anthropic` と `.env.openai` を `.env.profiles/` への退避・復元で非破壊に切り替える。サーバー起動時は `index.ts` の `selectProvider` が設定ファイルを確定し、`loadConfig` と `SettingsStore.load` を経て `createApp` を起動する。画面の初期読み込み時は `App.tsx` が `GET /api/settings` と `GET /api/config`（`provider`・`model`・`effort` を返す読み取り専用 API）を取得し、ヘッダーに現在使用中の実行設定を表示する（取得失敗時は表示を省き動作を継続する）。校正要求は `routes.ts` の `proofreadChunk`、続き生成は `runStructuredQuery` に渡る。OpenAI は `codex.ts` の `runCodexQuery` から `rpcProcess.ts` と `rpcTransport.ts` を介して app-server に接続する。本文送信前に ChatGPT 認証とツール隔離を確認し、構造化出力を検証する。Claude は `buildQueryOptions` で子プロセスを制限し、`checkSession` で認証とツールを検証する。
 
 ## スレッド規約
 
@@ -60,6 +60,7 @@
 | RPC 通信 | `tests/rpcTransport.test.ts`、`tests/rpcProcess.test.ts` |
 | Codex 接続 | `tests/codex.test.ts` |
 | 校正・認証・API | `tests/server.test.ts` |
+| 画面状態・実行設定表示 | `tests/state.test.ts` |
 
 ## 落とし穴
 

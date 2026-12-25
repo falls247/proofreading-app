@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocatedSuggestion } from "../src/shared/schema";
+import { fetchConfig } from "../src/web/api";
+import { formatExecutionSummary, reviewToolbarRuntimeLabel } from "../src/web/runtimeInfo";
 import { initialState, reducer, verifySuggestions, type AppState } from "../src/web/state";
 
 const sg = (id: string, start: number, end: number, original: string, paragraphId = 0): LocatedSuggestion => ({
@@ -76,12 +78,60 @@ describe("reducer", () => {
         workId: null,
         workTitle: null,
         model: "m",
+        effort: "high",
+        provider: "openai",
       },
     });
+    expect(s.meta).toMatchObject({ model: "m", effort: "high", provider: "openai" });
     s = reducer(s, result(0, 0, []));
     s = reducer(s, { type: "stream_end", error: "切断" });
     expect(s.running).toBe(false);
     expect(s.chunks.map((c) => c.status)).toEqual(["done", "error"]);
     expect(s.chunks[1]!.retryable).toBe(true);
+  });
+});
+
+describe("runtimeInfo", () => {
+  const current = { provider: "anthropic" as const, model: "claude-opus-5-5", effort: "medium" as const };
+
+  it("ヘッダー表示と一致する校正メタ情報は重複を避けて非表示にし、異なる場合だけ実行時ラベルを返す", () => {
+    expect(reviewToolbarRuntimeLabel({ provider: "anthropic", model: "claude-opus-5-5", effort: "medium" }, current)).toBeNull();
+    expect(reviewToolbarRuntimeLabel({ model: "claude-opus-5-5" }, current)).toBeNull();
+    expect(reviewToolbarRuntimeLabel({ provider: "openai", model: "gpt-6.2-sol", effort: "high" }, current)).toBe(
+      "実行時: OpenAI / gpt-6.2-sol / effort: high",
+    );
+    expect(reviewToolbarRuntimeLabel({ provider: "anthropic", model: "claude-opus-5-5", effort: "high" }, current)).toBe(
+      "実行時: Anthropic / claude-opus-5-5 / effort: high",
+    );
+  });
+
+  it("実行設定の取得に失敗している場合は校正メタ情報をフォールバック表示する", () => {
+    expect(reviewToolbarRuntimeLabel({ provider: "anthropic", model: "claude-opus-5-5", effort: "medium" }, null)).toBe(
+      "Anthropic / claude-opus-5-5 / effort: medium",
+    );
+    expect(formatExecutionSummary({ model: "claude-opus-5-5" })).toBe("claude-opus-5-5");
+  });
+});
+
+describe("fetchConfig", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("正常なレスポンスを検証して返し、HTTPエラーや不正形式は例外にする", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ provider: "openai", model: "gpt-6.2-sol", effort: "high" }), { status: 200 })),
+    );
+    await expect(fetchConfig()).resolves.toEqual({ provider: "openai", model: "gpt-6.2-sol", effort: "high" });
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("error", { status: 500 })));
+    await expect(fetchConfig()).rejects.toThrow("HTTP 500");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ provider: "openai", model: "", effort: "invalid" }), { status: 200 })),
+    );
+    await expect(fetchConfig()).rejects.toThrow("形式が不正");
   });
 });

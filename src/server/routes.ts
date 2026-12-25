@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming";
 import { ContinuationRequestSchema, ContinuationResultSchema, isInsertionBoundary, type ContinuationEvent } from "../shared/continuation";
 import { analyzeMarkup } from "../shared/hameln";
 import { chunkBlocks, isBlankBlock, splitBlocks, type Chunk } from "../shared/paragraphs";
-import { ProofreadRequestSchema, type ChunkRef, type ProofreadEvent, type SettingsResponse } from "../shared/schema";
+import { ProofreadRequestSchema, type ChunkRef, type ProofreadEvent, type RuntimeConfig, type SettingsResponse } from "../shared/schema";
 import { protectedTerms } from "../shared/terms";
 import type { AppConfig } from "./config";
 import { buildContinuationPrompt, CONTINUATION_SYSTEM_PROMPT } from "./continuation";
@@ -29,9 +29,19 @@ export interface AppDeps {
 
 export function createApp(deps: AppDeps): Hono {
   const { config, store } = deps;
+  const provider: Provider = deps.provider ?? "anthropic";
   const log = deps.log ?? ((line: string) => console.log(line));
   const retryDelayMs = deps.retryDelayMs ?? 3000;
   const app = new Hono();
+
+  app.get("/api/config", (c) => {
+    const body: RuntimeConfig = {
+      provider,
+      model: config.model,
+      effort: config.effort,
+    };
+    return c.json(body);
+  });
 
   app.get("/api/settings", async (c) => {
     const settings = await store.load();
@@ -135,6 +145,8 @@ export function createApp(deps: AppDeps): Hono {
         workId: work?.id ?? null,
         workTitle: work?.title ?? null,
         model: config.model,
+        effort: config.effort,
+        provider,
       });
 
       let ok = true;

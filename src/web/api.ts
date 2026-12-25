@@ -1,5 +1,20 @@
 import { ContinuationResultSchema, type ContinuationEvent, type ContinuationRequest } from "../shared/continuation";
-import type { ProofreadEvent, ProofreadRequest, Settings, SettingsResponse } from "../shared/schema";
+import {
+  RuntimeConfigSchema,
+  type ProofreadEvent,
+  type ProofreadRequest,
+  type RuntimeConfig,
+  type Settings,
+  type SettingsResponse,
+} from "../shared/schema";
+
+export async function fetchConfig(): Promise<RuntimeConfig> {
+  const res = await fetch("/api/config");
+  if (!res.ok) throw new Error(`実行設定を取得できませんでした（HTTP ${res.status}）`);
+  const parsed = RuntimeConfigSchema.safeParse(await res.json().catch(() => null));
+  if (!parsed.success) throw new Error("実行設定の形式が不正です");
+  return parsed.data;
+}
 
 export async function fetchSettings(): Promise<SettingsResponse> {
   const res = await fetch("/api/settings");

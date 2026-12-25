@@ -84,6 +84,21 @@ export interface Notice {
   message: string;
 }
 
+// ---- 実行設定 ----
+
+export const PROVIDERS = ["anthropic", "openai"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+export const RuntimeConfigSchema = z.object({
+  provider: z.enum(PROVIDERS),
+  model: z.string().min(1),
+  effort: z.enum(EFFORT_LEVELS),
+});
+export type RuntimeConfig = z.infer<typeof RuntimeConfigSchema>;
+
 // ---- 設定 ----
 
 export const CharacterSchema = z.object({
@@ -161,6 +176,8 @@ export type ProofreadEvent =
       workId: string | null;
       workTitle: string | null;
       model: string;
+      effort?: EffortLevel;
+      provider?: Provider;
     }
   | ({ type: "chunk_start" } & ChunkRef)
   | ({
