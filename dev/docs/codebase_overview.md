@@ -28,14 +28,15 @@
 
 ## ファイルマップ
 
-- `src/client`: 画面。
+- `sw` / `src/cli`: プロバイダー切替 CLI（`switchProvider.ts`、`sw.ts`）。
+- `src/web`: 画面。
 - `src/server`: 起動、設定、API とモデル処理。
 - `src/shared`: スキーマと共通処理。
 - `tests`: 各層のテスト。
 
 ## 処理の流れ
 
-`index.ts` の `selectProvider` が設定ファイルを確定し、`loadConfig` と `SettingsStore.load` を経て `createApp` を起動する。校正要求は `routes.ts` の `proofreadChunk`、続き生成は `runStructuredQuery` に渡る。OpenAI は `codex.ts` の `runCodexQuery` から `rpcProcess.ts` と `rpcTransport.ts` を介して app-server に接続する。本文送信前に ChatGPT 認証とツール隔離を確認し、構造化出力を検証する。Claude は `buildQueryOptions` で子プロセスを制限し、`checkSession` で認証とツールを検証する。
+プロバイダー切替はルート `sw`（`bin.sw`）または `npm run sw` から `src/cli/sw.ts` を起動し、`switchProvider.ts` の `detectProviderState`・`runInteractiveSwitch`・`switchProvider` が `.env.anthropic` と `.env.openai` を `.env.profiles/` への退避・復元で非破壊に切り替える。サーバー起動時は `index.ts` の `selectProvider` が設定ファイルを確定し、`loadConfig` と `SettingsStore.load` を経て `createApp` を起動する。校正要求は `routes.ts` の `proofreadChunk`、続き生成は `runStructuredQuery` に渡る。OpenAI は `codex.ts` の `runCodexQuery` から `rpcProcess.ts` と `rpcTransport.ts` を介して app-server に接続する。本文送信前に ChatGPT 認証とツール隔離を確認し、構造化出力を検証する。Claude は `buildQueryOptions` で子プロセスを制限し、`checkSession` で認証とツールを検証する。
 
 ## スレッド規約
 
@@ -45,7 +46,8 @@
 
 | やりたいこと | 触る場所（順に） | 注意・テスト |
 | --- | --- | --- |
-| プロバイダーを追加する | `providerConfig.ts` → `index.ts` → `proofreader.ts` | 認証とツールの分離を確認する |
+| プロバイダーを追加する | `providerConfig.ts` → `src/cli/switchProvider.ts` → `index.ts` → `proofreader.ts` | 認証とツールの分離、`.gitignore` への退避先・設定ファイル登録を確認する |
+| プロバイダー切替 CLI を変更する | `src/cli/switchProvider.ts` → `src/cli/sw.ts` → `sw` | 退避先 `.env.profiles/` で既存設定を消さないこととキャンセル時無変更を `tests/switchProvider.test.ts` で確認する |
 | 校正結果を変更する | `shared/schema.ts` → `proofreader.ts` → `routes.ts` | スキーマ検証と位置特定を確認する |
 
 ## テスト対応表
@@ -53,6 +55,7 @@
 | 対象 | テスト |
 | --- | --- |
 | プロバイダーの選択 | `tests/providerConfig.test.ts` |
+| プロバイダー切替 CLI | `tests/switchProvider.test.ts` |
 | 構造化出力 | `tests/structuredOutput.test.ts` |
 | RPC 通信 | `tests/rpcTransport.test.ts`、`tests/rpcProcess.test.ts` |
 | Codex 接続 | `tests/codex.test.ts` |
@@ -60,7 +63,8 @@
 
 ## 落とし穴
 
-Codex は実験的な隔離スレッドを利用する。サーバーが隔離設定を受理しない場合、本文を送らずに失敗させる。認証情報と任意ツールの混入を防ぐ既存の検査を維持する。
+- プロバイダー切替ツール `sw` は無効化側の `.env.*` を削除せず `.env.profiles/` へ移動・退避する。秘密情報の誤コミットを防ぐため `.env.profiles/`・`.env.anthropic`・`.env.openai` を `.gitignore` から外さないこと。
+- Codex は実験的な隔離スレッドを利用する。サーバーが隔離設定を受理しない場合、本文を送らずに失敗させる。認証情報と任意ツールの混入を防ぐ既存の検査を維持する。
 
 ## 調べ方
 

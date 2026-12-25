@@ -5,3 +5,5 @@ data/
 *.log
 .env.anthropic
 .env.openai
+.env.profiles/
+

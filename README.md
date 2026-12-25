@@ -28,13 +28,38 @@ Anthropic や OpenAI のサブスクリプション利用枠を、事前承認�
 
 ```bash
 npm install
-# どちらか一方のみ作成する
+# 対話式ツールでプロバイダーを選択・作成する（初回は .example から初期作成）
+./sw
+# または手動でどちらか一方のみ作成する
 cp .env.anthropic.example .env.anthropic   # Claude を使う場合
 # または
 cp .env.openai.example .env.openai         # ChatGPT（Codex app-server）を使う場合
 
 npm run dev            # API: http://127.0.0.1:8791 / 画面: http://127.0.0.1:8792
 ```
+
+### プロバイダーの切替（`sw` コマンド）
+
+Anthropic（`.env.anthropic`）と OpenAI（`.env.openai`）を切り替える対話式コマンド `sw` を同梱している。
+
+```bash
+./sw          # リポジトリルートで直接実行
+npm run sw    # npm script 経由で実行
+```
+
+パス指定なしで素の `sw` として実行したい場合は、リポジトリルートで `npm link` を実行する（ユーザーのシェル設定ファイルは書き換えない）。解除する場合は `npm unlink -g proofreading-app` を使う。
+
+```bash
+npm link
+sw
+```
+
+- 起動すると現在の状態（Anthropic / OpenAI / 両方存在 / 未設定）を表示し、選択画面を開く
+- 操作: `↑` / `↓` + `Enter` で切替、`1` / `2` で即時切替、`q` または `Ctrl+C` で変更せずキャンセル
+- 切替時に無効化する側の `.env.*` は削除せず、`.gitignore` 済みの `.env.profiles/` に退避して保存する
+- 元のプロバイダーへ戻すときは `.env.profiles/` から設定を復元するため、変更した設定値やキーが失われない
+- 現行ファイルも退避済みファイルもない場合のみ、`.env.<provider>.example` から初期作成する
+- `.env.anthropic` と `.env.openai` の両方が存在する競合状態で実行した場合は、選ばなかった方を `.env.profiles/` に退避して選んだ方だけを残す
 
 本番ビルドで使う場合:
 
@@ -134,10 +159,10 @@ npm run typecheck
 npm test
 ```
 
-プロバイダー選択・構造化出力・RPC 通信・Codex 接続・サーバー API の関連テストだけを絞って実行する場合は次を使う。
+プロバイダー選択・切替・構造化出力・RPC 通信・Codex 接続・サーバー API の関連テストだけを絞って実行する場合は次を使う。
 
 ```bash
-npm test -- tests/providerConfig.test.ts tests/structuredOutput.test.ts tests/rpcTransport.test.ts tests/rpcProcess.test.ts tests/codex.test.ts tests/server.test.ts
+npm test -- tests/providerConfig.test.ts tests/switchProvider.test.ts tests/structuredOutput.test.ts tests/rpcTransport.test.ts tests/rpcProcess.test.ts tests/codex.test.ts tests/server.test.ts
 ```
 
 ```bash
@@ -151,8 +176,10 @@ npm run spike     # Agent SDK の実挙動確認（短文1件・サブスク枠�
    codex --version
    codex app-server --help
    ```
-2. リポジトリのルートに `.env.openai` だけを配置する（`.env.anthropic` がある場合は退避・削除する）。
+2. リポジトリのルートに `.env.openai` だけを配置する（`./sw` で OpenAI を選ぶと、既存の `.env.anthropic` は `.env.profiles/` に退避される）。
    ```bash
+   ./sw
+   # または手動コピー
    cp .env.openai.example .env.openai
    ```
 3. サーバーと画面を起動し、`http://127.0.0.1:8792` をブラウザーで開く。
@@ -167,6 +194,7 @@ npm run spike     # Agent SDK の実挙動確認（短文1件・サブスク枠�
 
 ### 構成
 
+- `sw` / `src/cli/` プロバイダー切替 CLI（`.env.anthropic` / `.env.openai` の非破壊切替と `.env.profiles/` への退避・復元）
 - `src/shared/` サーバーと画面で共用（スキーマ、段落分割、ハーメルン記法解析、採用の適用）
 - `src/server/` Hono サーバー、Agent SDK / Codex app-server 呼び出し、位置特定・フィルタ、設定保存、俺ガイルの既定プロファイル
 - `src/web/` React 画面
