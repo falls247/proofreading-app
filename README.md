@@ -1,6 +1,6 @@
 # 小説校正ツール（ローカル専用）
 
-Claude Agent SDK を使い、**自分の Claude サブスクリプション**で小説本文の誤字脱字チェックと校正提案を行うWebアプリ。
+Claude Agent SDK または Codex app-server を使い、**自分の Claude サブスクリプション**または **ChatGPT サブスクリプション**で小説本文の誤字脱字チェックと校正提案を行うWebアプリ。
 校正提案は本文の全文を表示したままインラインで差分表示し、提案ごとに採用／却下を選べる。
 
 - ハーメルン（syosetu.org）記法に対応: ルビ・傍点・特殊タグの記号は校正対象から除外し、閉じ忘れなどの構文エラーは「記法チェック」として通知する
@@ -9,21 +9,30 @@ Claude Agent SDK を使い、**自分の Claude サブスクリプション**で
 
 ## 利用範囲について（重要）
 
-Anthropic は、事前承認なしに第三者向けの製品で claude.ai ログインやサブスクリプションの利用枠を提供することを認めていない。
+Anthropic や OpenAI のサブスクリプション利用枠を、事前承認なしに第三者向けの製品・サービスへ提供することは認められていない。
 このアプリは **自分のPC上で自分だけが使う** 前提で、`127.0.0.1` でのみ待ち受ける。他人に公開・共有する場合は API キー認証に切り替える必要がある（本アプリは対応していない）。
 
 ## 必要なもの
 
 - Node.js 22 以上
-- Claude Code にサブスクリプション（Pro / Max 等）でログイン済みであること
-  - 未ログインなら `claude auth login` を実行（Claude Code をインストール済みの場合）
-  - SDK にネイティブバイナリが同梱されているため、通常は Claude Code の別途インストールは不要
+- 使用するプロバイダー（どちらか一方のみ選択）のログイン環境
+  - **Claude を使う場合（`.env.anthropic`）**: Claude Code にサブスクリプション（Pro / Max 等）でログイン済みであること
+    - 未ログインなら `claude auth login` を実行（Claude Code をインストール済みの場合）
+    - SDK にネイティブバイナリが同梱されているため、通常は Claude Code の別途インストールは不要
+  - **ChatGPT / Codex を使う場合（`.env.openai`）**: Codex CLI（`codex`）が導入され、ChatGPT サブスクリプションでログイン済みであること
+    - 未ログインなら `codex login` を実行
 
 ## セットアップと起動
 
+`.env.anthropic` または `.env.openai` の**どちらか一方だけ**を用意する。両方ある場合、またはどちらもない場合はサーバーが起動を中止する。
+
 ```bash
 npm install
-cp .env.example .env   # 任意。モデルや並列数を変える場合のみ
+# どちらか一方のみ作成する
+cp .env.anthropic.example .env.anthropic   # Claude を使う場合
+# または
+cp .env.openai.example .env.openai         # ChatGPT（Codex app-server）を使う場合
+
 npm run dev            # API: http://127.0.0.1:8791 / 画面: http://127.0.0.1:8792
 ```
 
@@ -36,6 +45,8 @@ npm start              # http://127.0.0.1:8791
 
 ### 認証に関する注意
 
+#### Claude（`.env.anthropic`）を使う場合
+
 - 環境変数 `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_PROFILE` / `ANTHROPIC_BASE_URL` / `CLAUDE_CODE_USE_BEDROCK` 等が設定されていると、サブスクではなく従量課金や別の接続先が使われるため **サーバーは起動を拒否する**。`unset` してから起動する。
 - 起動時にログイン中のアカウント情報（契約種別・接続先）を確認し、Anthropic 直結のサブスクリプションでなければ起動を中止する（メッセージは送らないので利用枠は消費しない）。
 - さらに校正のたびに、Claude Code が報告する認証元（`apiKeySource`）が `none`（APIキー不使用）であること、組み込みツール・MCP・ユーザーのプラグインが読み込まれていないことを確認し、違えば処理を中断する。
@@ -46,16 +57,23 @@ npm start              # http://127.0.0.1:8791
   CLAUDE_CONFIG_DIR=~/.claude-proofread npm run dev
   ```
 
-### 設定ファイル（`.env`）
+#### ChatGPT / Codex（`.env.openai`）を使う場合
+
+- 校正や続き生成のたびに `codex app-server` を子プロセスで起動し、本文を送信する前に `account/read` でアカウント種別が `chatgpt`（ChatGPT サブスクリプション）であることを確認する。未ログインや API キー認証の場合は本文を送らずにエラーで中断する（`codex login` でログインし直す）。
+- スレッド作成時に `modelProvider: "openai"`・`approvalPolicy: "never"`・`sandbox: "read-only"`・`ephemeral: true`・`isolatedDynamicTools: true`・`environments: []`・`dynamicTools: []` を要求し、サーバー側で隔離設定が受理されたことを確認できなければ本文を送らずに中断する。
+
+### 設定ファイル（`.env.anthropic` / `.env.openai`）
+
+使用するプロバイダーに合わせて `.env.anthropic.example` または `.env.openai.example` をコピーして作成する（どちらも `.gitignore` 済み）。
 
 | 変数 | 既定値 | 説明 |
 |---|---|---|
-| `PROOFREAD_MODEL` | `claude-opus-5-5` | 使用モデル。利用枠を節約するなら `claude-sonnet-5-5` |
+| `PROOFREAD_MODEL` | Claude: `claude-opus-5-5` / OpenAI: `gpt-6.3-astra` | 使用モデル。利用枠を節約するなら `claude-sonnet-5-5` や `gpt-5.4-mini` 等 |
 | `PROOFREAD_EFFORT` | `medium` | 思考の深さ（low / medium / high / xhigh / max） |
 | `CHUNK_CHARS` | `3000` | 1回のモデル呼び出しに渡す最大文字数（段落境界で分割） |
 | `CONCURRENCY` | `2` | 同時処理チャンク数。レート制限に当たるなら `1` |
 | `MAX_CHARS` | `30000` | 1回の校正の上限文字数 |
-| `PORT` | `8791` | APIサーバーのポート（使用中なら変更。`npm run dev` の画面側も同じ値を参照する） |
+| `PORT` | `8791` | APIサーバーのポート（使用中なら変更。`npm run dev` の画面側プロキシで既定以外のポートを使う場合は環境変数 `PORT` も指定する） |
 | `SETTINGS_PATH` | `data/settings.json` | 画面の設定（校正方針・作品・記法）の保存先 |
 
 ## 使い方
@@ -108,16 +126,49 @@ npm start              # http://127.0.0.1:8791
 
 ## 開発
 
+依存関係を導入した後、リポジトリのルートで次を実行する。ユニット・結合テストはモデルへの接続を必要としない。
+
 ```bash
-npm test          # ユニット・結合テスト（モデルは呼ばない）
+npm ci
 npm run typecheck
+npm test
+```
+
+プロバイダー選択・構造化出力・RPC 通信・Codex 接続・サーバー API の関連テストだけを絞って実行する場合は次を使う。
+
+```bash
+npm test -- tests/providerConfig.test.ts tests/structuredOutput.test.ts tests/rpcTransport.test.ts tests/rpcProcess.test.ts tests/codex.test.ts tests/server.test.ts
+```
+
+```bash
 npm run spike     # Agent SDK の実挙動確認（短文1件・サブスク枠を少量消費）
 ```
+
+### Codex（ChatGPT サブスクリプション）の動作確認手順
+
+1. Codex CLI とログイン状態を確認する（未ログインなら `codex login` を実行）。
+   ```bash
+   codex --version
+   codex app-server --help
+   ```
+2. リポジトリのルートに `.env.openai` だけを配置する（`.env.anthropic` がある場合は退避・削除する）。
+   ```bash
+   cp .env.openai.example .env.openai
+   ```
+3. サーバーと画面を起動し、`http://127.0.0.1:8792` をブラウザーで開く。
+   ```bash
+   npm run dev
+   ```
+4. ブラウザー上で以下を確認する。
+   - 画面上部の作品選択・設定画面（`/api/settings`）が正常に読み込まれること
+   - 誤字を含む短文（例: `空は暗らく、雨が降りそうだった。`）を入力して「校正を開始」を押し、提案がインライン差分として表示され、採用／却下およびコピー・保存ができること
+   - 「続きの提案」を開いて「候補を生成」を押し、3案が表示されて選択・挿入できること
+5. 排他チェックを確認する場合は、一時的に `.env.anthropic` も作成して `npm run dev:server` を実行し、両ファイル存在エラーで起動が停止することを確認後、不要な側を削除する。
 
 ### 構成
 
 - `src/shared/` サーバーと画面で共用（スキーマ、段落分割、ハーメルン記法解析、採用の適用）
-- `src/server/` Hono サーバー、Agent SDK 呼び出し、位置特定・フィルタ、設定保存、俺ガイルの既定プロファイル
+- `src/server/` Hono サーバー、Agent SDK / Codex app-server 呼び出し、位置特定・フィルタ、設定保存、俺ガイルの既定プロファイル
 - `src/web/` React 画面
 
 ### 校正の仕組み
@@ -127,7 +178,8 @@ npm run spike     # Agent SDK の実挙動確認（短文1件・サブスク枠�
 3. サーバーが引用を原文から完全一致で検索して位置を確定する（見つからない・曖昧な提案は「位置を特定できなかった提案」として別枠表示）
 4. 記法の記号にかかる提案、登録語を書き換える提案を除外して画面へ送る
 
-Agent SDK の呼び出しは `settingSources: []`・`tools: []`・`strictMcpConfig: true` 等で、`~/.claude` の設定・hooks・CLAUDE.md・MCP・組み込みツールから切り離している。
+Claude（Agent SDK）の呼び出しは `settingSources: []`・`tools: []`・`strictMcpConfig: true` 等で、`~/.claude` の設定・hooks・CLAUDE.md・MCP・組み込みツールから切り離している。
+OpenAI（Codex app-server）の呼び出しも `isolatedDynamicTools: true`・`environments: []`・`dynamicTools: []`・`sandbox: "read-only"`・`ephemeral: true`・`approvalPolicy: "never"` を要求し、サーバー側の受理と `account.type === "chatgpt"` を確認してから本文を送る。
 
 ### 既知の制約
 
