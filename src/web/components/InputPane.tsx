@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  CONTINUATION_LIMITS, draftOffset, insertContinuation, isInsertionBoundary, prepareContinuation, textareaOffset,
+  CONTINUATION_LIMITS, draftOffset, insertContinuation, isInsertionBoundary, prepareContinuation, textareaOffset, wrapRuby,
   type ContinuationMode, type ContinuationRequest,
 } from "../../shared/continuation";
 import { analyzeMarkup } from "../../shared/hameln";
@@ -181,6 +181,15 @@ export function InputPane({ draft, maxChars, markup, workId, settingsRevision, d
         value={draft}
         readOnly={running}
         placeholder="小説の本文を貼り付けてください（ハーメルン記法のまま貼り付けられます）"
+        onKeyDown={(event) => {
+          if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== "r" || event.nativeEvent.isComposing || running) return;
+          const editor = event.currentTarget;
+          if (editor.selectionStart === editor.selectionEnd) return;
+          event.preventDefault();
+          const { text, position } = wrapRuby(draft, editor.selectionStart, editor.selectionEnd);
+          caretAfterInsert.current = { position, scrollTop: editor.scrollTop };
+          changeDraft(text);
+        }}
         onChange={(e) => changeDraft(e.target.value)}
         spellCheck={false}
       />

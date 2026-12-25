@@ -2,6 +2,9 @@ import { query as sdkQuery, type EffortLevel, type Options, type SDKMessage } fr
 import { z } from "zod";
 import { ChunkResultSchema, type ChunkResult } from "../shared/schema";
 import { buildChildEnv } from "./childEnv";
+import { validateStructuredOutput } from "./structuredOutput";
+import { runCodexQuery } from "./codex";
+import type { Provider } from "./providerConfig";
 
 export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>;
 
@@ -53,9 +56,8 @@ function interpretResult<T>(msg: ResultMessage, schema: z.ZodType<T>, resultName
   }
   if (msg.subtype === "success") {
     if (!msg.is_error && msg.structured_output !== undefined && msg.structured_output !== null) {
-      const parsed = schema.safeParse(msg.structured_output);
-      if (parsed.success) return parsed.data;
-      throw new ChunkError(`モデルの出力形式が不正です: ${parsed.error.issues[0]?.message ?? ""}`, true);
+      try { return validateStructuredOutput(msg.structured_output, schema); }
+      catch (error) { throw new ChunkError((error as Error).message, true); }
     }
     const detail = msg.result?.slice(0, 300) ?? "";
     if (AUTH_HINT.test(detail)) {
@@ -78,6 +80,7 @@ function interpretResult<T>(msg: ResultMessage, schema: z.ZodType<T>, resultName
 }
 
 export interface StructuredQueryParams {
+  provider?: Provider;
   userPrompt: string;
   systemPrompt: string;
   model: string;
@@ -120,6 +123,13 @@ export function proofreadChunk(p: StructuredQueryParams): Promise<ChunkResult> {
 
 export async function runStructuredQuery<T>(p: StructuredQueryParams, schema: z.ZodType<T>, resultName: string): Promise<T> {
   if (p.signal.aborted) throw new ChunkError("中断されました", false);
+  if (p.provider === "openai") {
+    try { return await runCodexQuery(p, schema); }
+    catch (e) {
+      const message = (e as Error).message ?? String(e);
+      throw new ChunkError(`Codex の実行に失敗しました: ${message}`, !/ログイン|分離設定|中断/.test(message));
+    }
+  }
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   p.signal.addEventListener("abort", onAbort, { once: true });

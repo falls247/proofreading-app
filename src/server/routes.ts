@@ -14,8 +14,10 @@ import { runPool, sleep } from "./pool";
 import { buildUserPrompt, composeSystemPrompt, FIXED_RULES } from "./prompt";
 import { ChunkError, proofreadChunk, runStructuredQuery, type QueryFn } from "./proofreader";
 import { defaultSettings, type SettingsStore } from "./settingsStore";
+import type { Provider } from "./providerConfig";
 
 export interface AppDeps {
+  provider?: Provider;
   config: AppConfig;
   store: SettingsStore;
   /** モデル呼び出し用の空作業ディレクトリ */
@@ -70,6 +72,7 @@ export function createApp(deps: AppDeps): Hono {
       const send = (event: ContinuationEvent) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
       try {
         const { candidates } = await runStructuredQuery({
+          provider: deps.provider,
           userPrompt: buildContinuationPrompt(request, work),
           systemPrompt: CONTINUATION_SYSTEM_PROMPT,
           model: config.model,
@@ -152,6 +155,7 @@ export function createApp(deps: AppDeps): Hono {
             const started = Date.now();
             try {
               const result = await proofreadChunk({
+                provider: deps.provider,
                 userPrompt,
                 systemPrompt,
                 model: config.model,

@@ -3,3 +3,7 @@ dist/
 data/
 .env
 *.log
+.env.anthropic
+.env.openai
+.env.profiles/
+

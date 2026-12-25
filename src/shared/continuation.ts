@@ -75,3 +75,9 @@ export function insertContinuation(text: string, offset: number, candidate: stri
 export function textareaOffset(text: string, draftPosition: number): number {
   return text.slice(0, draftPosition).replace(/\r\n/g, "\n").length;
 }
+export function wrapRuby(draft: string, start: number, end: number) {
+  const from = draftOffset(draft, start);
+  const to = draftOffset(draft, end);
+  const text = draft.slice(0, from) + "|" + draft.slice(from, to) + "《》" + draft.slice(to);
+  return { text, position: textareaOffset(text, to + 2) };
+}

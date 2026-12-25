@@ -4,12 +4,16 @@
   "private": true,
   "type": "module",
   "description": "Claude Agent SDKを使ったローカル専用の小説校正Webアプリ",
+  "bin": {
+    "sw": "./sw"
+  },
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "tsx watch --env-file-if-exists=.env src/server/index.ts",
+    "dev:server": "tsx watch src/server/index.ts",
     "dev:web": "vite",
     "build": "vite build",
-    "start": "NODE_ENV=production tsx --env-file-if-exists=.env src/server/index.ts",
+    "start": "NODE_ENV=production tsx src/server/index.ts",
+    "sw": "tsx src/cli/sw.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "spike": "tsx scripts/spike.ts"
